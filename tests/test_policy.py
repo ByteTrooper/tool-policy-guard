@@ -1,0 +1,147 @@
+import unittest
+
+from tool_policy_guard.policy import (
+    Policy,
+    PolicyDenied,
+    between,
+    matches,
+    max_len,
+    non_empty,
+    one_of,
+    path_under,
+)
+
+
+class ValidatorTests(unittest.TestCase):
+    def test_one_of(self):
+        check = one_of(["INR", "USD"])
+        check("INR")
+        with self.assertRaises(ValueError):
+            check("EUR")
+
+    def test_between(self):
+        check = between(0, 10)
+        check(0)
+        check(10)
+        with self.assertRaises(ValueError):
+            check(11)
+        with self.assertRaises(ValueError):
+            check(-1)
+        with self.assertRaises(ValueError):
+            check("5")
+        with self.assertRaises(ValueError):
+            check(True)  # bools are not amounts
+
+    def test_matches(self):
+        check = matches(r"[^@\s]+@[^@\s]+\.[^@\s]+")
+        check("ops@example.com")
+        with self.assertRaises(ValueError):
+            check("not-an-address")
+        with self.assertRaises(ValueError):
+            check("ops@example.com extra")
+        with self.assertRaises(ValueError):
+            check(42)
+
+    def test_max_len(self):
+        check = max_len(3)
+        check("abc")
+        with self.assertRaises(ValueError):
+            check("abcd")
+        with self.assertRaises(ValueError):
+            check(None)
+
+    def test_non_empty(self):
+        non_empty("x")
+        with self.assertRaises(ValueError):
+            non_empty("   ")
+        with self.assertRaises(ValueError):
+            non_empty(1)
+
+    def test_path_under(self):
+        check = path_under("notes")
+        check("notes/today.md")
+        check("notes")
+        with self.assertRaises(ValueError):
+            check("notes/../../etc/passwd")
+        with self.assertRaises(ValueError):
+            check("/etc/passwd")
+        with self.assertRaises(ValueError):
+            check("notesX/a.md")
+        with self.assertRaises(ValueError):
+            check("other/a.md")
+        with self.assertRaises(ValueError):
+            check("")
+
+
+class PolicyTests(unittest.TestCase):
+    def make_policy(self):
+        policy = Policy()
+        policy.allow(
+            "send_email",
+            arguments={"to": matches(r"[^@\s]+@[^@\s]+\.[^@\s]+")},
+            optional={"body": max_len(20)},
+        )
+        return policy
+
+    def test_unknown_tool_denied(self):
+        policy = self.make_policy()
+        with self.assertRaises(PolicyDenied) as ctx:
+            policy.validate("delete_database", {})
+        self.assertIn("not allowed", ctx.exception.reason)
+        self.assertEqual(ctx.exception.tool, "delete_database")
+
+    def test_valid_call(self):
+        self.make_policy().validate("send_email", {"to": "a@b.co"})
+
+    def test_missing_required(self):
+        with self.assertRaises(PolicyDenied) as ctx:
+            self.make_policy().validate("send_email", {})
+        self.assertIn("missing required argument", ctx.exception.reason)
+        self.assertIn("to", ctx.exception.reason)
+
+    def test_optional_argument_validated_when_present(self):
+        policy = self.make_policy()
+        policy.validate("send_email", {"to": "a@b.co", "body": "short"})
+        with self.assertRaises(PolicyDenied) as ctx:
+            policy.validate("send_email", {"to": "a@b.co", "body": "x" * 50})
+        self.assertIn("body", ctx.exception.reason)
+
+    def test_unexpected_argument_denied(self):
+        with self.assertRaises(PolicyDenied) as ctx:
+            self.make_policy().validate("send_email", {"to": "a@b.co", "cc": "x@y.co"})
+        self.assertIn("unexpected argument", ctx.exception.reason)
+
+    def test_extra_arguments_allowed_when_opted_in(self):
+        policy = Policy()
+        policy.allow("t", allow_extra_arguments=True)
+        policy.validate("t", {"anything": 1})
+
+    def test_invalid_argument_reason_has_no_value(self):
+        with self.assertRaises(PolicyDenied) as ctx:
+            self.make_policy().validate("send_email", {"to": "secret-value"})
+        self.assertNotIn("secret-value", ctx.exception.reason)
+
+    def test_empty_tool_name_rejected(self):
+        with self.assertRaises(ValueError):
+            Policy().allow("")
+
+    def test_deny_removes_tool(self):
+        policy = self.make_policy()
+        policy.deny("send_email")
+        self.assertEqual(policy.tools(), [])
+        with self.assertRaises(PolicyDenied):
+            policy.validate("send_email", {"to": "a@b.co"})
+
+    def test_tools_and_to_dict(self):
+        policy = Policy()
+        policy.allow("b", arguments={"x": non_empty})
+        policy.allow("a", optional={"y": non_empty})
+        self.assertEqual(policy.tools(), ["a", "b"])
+        data = policy.to_dict()
+        self.assertEqual(data["b"]["required"], ["x"])
+        self.assertEqual(data["a"]["optional"], ["y"])
+        self.assertFalse(data["a"]["allow_extra_arguments"])
+
+
+if __name__ == "__main__":
+    unittest.main()
