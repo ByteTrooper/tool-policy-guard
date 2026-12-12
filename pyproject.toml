@@ -1,0 +1,13 @@
+[project]
+name = "tool-policy-guard"
+version = "0.1.0"
+description = "Declarative allow/deny policy for agent tool calls: argument validators, per-session rate limits and an audit log. Standard library only."
+requires-python = ">=3.9"
+license = { text = "MIT" }
+
+[tool.setuptools.packages.find]
+where = ["src"]
+
+[tool.pytest.ini_options]
+pythonpath = ["src"]
+testpaths = ["tests"]
