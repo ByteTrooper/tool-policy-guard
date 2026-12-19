@@ -60,6 +60,7 @@ def main(argv: Optional[List[str]] = None) -> int:
         f"checked: {summary['checked']}  allowed: {summary['allowed']}  "
         f"denied: {summary['denied']}"
     )
+    print(f"audit records: {len(report['audit'])} (in memory, bounded by audit_limit)")
     return 0
 
 
