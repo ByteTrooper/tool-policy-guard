@@ -74,3 +74,22 @@ class CliTests(unittest.TestCase):
 
 if __name__ == "__main__":
     unittest.main()
+
+
+
+class AuditOutputTests(unittest.TestCase):
+    def test_json_report_carries_the_audit_trail(self):
+        code, out, _ = run_cli(["demo", "--json"])
+        self.assertEqual(code, 0)
+        report = json.loads(out)
+        self.assertEqual(len(report["audit"]), 7)
+        self.assertEqual(report["audit"][0]["tool"], "send_email")
+        self.assertTrue(report["audit"][0]["allowed"])
+        denied = [record for record in report["audit"] if not record["allowed"]]
+        self.assertTrue(denied)
+        self.assertTrue(all(record["reason"] for record in denied))
+
+    def test_text_output_mentions_audit_records(self):
+        code, out, _ = run_cli(["demo"])
+        self.assertEqual(code, 0)
+        self.assertIn("audit records: 7", out)
