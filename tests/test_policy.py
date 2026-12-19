@@ -145,3 +145,46 @@ class PolicyTests(unittest.TestCase):
 
 if __name__ == "__main__":
     unittest.main()
+
+
+
+class ValidatorFailureTests(unittest.TestCase):
+    def make_policy(self):
+        def length_under_three(value):
+            if len(value) > 3:      # TypeError when the value has no len()
+                raise ValueError("too long")
+
+        policy = Policy()
+        policy.allow("t", arguments={"n": length_under_three})
+        return policy
+
+    def test_validator_raising_another_error_denies(self):
+        with self.assertRaises(PolicyDenied) as ctx:
+            self.make_policy().validate("t", {"n": 5})
+        self.assertIn("'n'", ctx.exception.reason)
+        self.assertIn("validator raised TypeError", ctx.exception.reason)
+
+    def test_guard_audits_a_validator_crash(self):
+        from tool_policy_guard.guard import Guard
+
+        guard = Guard(self.make_policy())
+        with self.assertRaises(PolicyDenied):
+            guard.check("t", {"n": 5}, session="s")
+        [record] = guard.audit()
+        self.assertFalse(record.allowed)
+        self.assertIn("validator raised", record.reason)
+
+    def test_validator_raising_policy_denied_keeps_its_reason(self):
+        def denies(value):
+            raise PolicyDenied("inner", "custom rule")
+
+        policy = Policy()
+        policy.allow("t", arguments={"n": denies})
+        with self.assertRaises(PolicyDenied) as ctx:
+            policy.validate("t", {"n": 1})
+        self.assertEqual(ctx.exception.reason, "custom rule")
+
+    def test_validator_error_reason_does_not_echo_the_value(self):
+        with self.assertRaises(PolicyDenied) as ctx:
+            self.make_policy().validate("t", {"n": 987654321})
+        self.assertNotIn("987654321", ctx.exception.reason)
