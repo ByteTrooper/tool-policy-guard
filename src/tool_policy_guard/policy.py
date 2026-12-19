@@ -127,8 +127,17 @@ class ToolPolicy:
                 continue
             try:
                 validator(args[name])
+            except PolicyDenied:
+                raise
             except ValueError as exc:
                 raise PolicyDenied(self.name, f"argument {name!r}: {exc}") from None
+            except Exception as exc:  # noqa: BLE001 - a validator bug must deny, not crash
+                # Fail closed: an unexpected error in a validator is a denial,
+                # never a pass and never an exception that skips the audit log.
+                raise PolicyDenied(
+                    self.name,
+                    f"argument {name!r}: validator raised {type(exc).__name__}",
+                ) from None
 
 
 class Policy:
