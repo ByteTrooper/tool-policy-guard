@@ -61,4 +61,5 @@ def run_demo(rate_limit_calls: int = 2, window_s: float = 60.0) -> Dict[str, obj
         "calls": results,
         "summary": guard.summary(),
         "rate_limit": {"max_calls": rate_limit_calls, "window_s": window_s},
+        "audit": [record.to_dict() for record in guard.audit()],
     }
