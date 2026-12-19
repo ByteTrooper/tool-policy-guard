@@ -44,6 +44,10 @@ Rules, in the order they are applied:
 Policy denials do not consume rate-limit budget, so a model that keeps
 retrying a malformed call does not lock itself out of valid ones.
 
+The guard fails closed. If a validator raises anything other than
+`ValueError` (a bug in the validator, say), the call is denied and the denial
+is audited, rather than crashing the caller and skipping the log.
+
 ## Validators
 
 `one_of([...])`, `between(low, high)`, `matches(regex)` (full match),
