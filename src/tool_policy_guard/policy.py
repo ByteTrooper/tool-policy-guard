@@ -8,8 +8,10 @@ accident.
 
 from __future__ import annotations
 
+import json
 import re
 from dataclasses import dataclass, field
+from pathlib import Path
 from typing import Any, Callable, Dict, List, Optional
 
 Validator = Callable[[Any], None]
@@ -39,6 +41,7 @@ def one_of(choices: List[Any]) -> Validator:
         if value not in allowed:
             raise ValueError(f"must be one of {allowed}")
 
+    check.spec = {"type": "one_of", "values": allowed}
     return check
 
 
@@ -49,6 +52,7 @@ def between(low: float, high: float) -> Validator:
         if not low <= value <= high:
             raise ValueError(f"must be between {low} and {high}")
 
+    check.spec = {"type": "between", "low": low, "high": high}
     return check
 
 
@@ -61,6 +65,7 @@ def matches(pattern: str) -> Validator:
         if not compiled.fullmatch(value):
             raise ValueError("does not match the required format")
 
+    check.spec = {"type": "matches", "pattern": pattern}
     return check
 
 
@@ -71,6 +76,7 @@ def max_len(limit: int) -> Validator:
         if len(value) > limit:
             raise ValueError(f"must be at most {limit} characters")
 
+    check.spec = {"type": "max_len", "limit": limit}
     return check
 
 
@@ -88,12 +94,65 @@ def path_under(prefix: str) -> Validator:
         if not (value + "/").startswith(root) and value != prefix.rstrip("/"):
             raise ValueError(f"must be under {prefix}")
 
+    check.spec = {"type": "path_under", "prefix": prefix}
     return check
 
 
 def non_empty(value: Any) -> None:
     if not isinstance(value, str) or not value.strip():
         raise ValueError("must be a non-empty string")
+
+
+non_empty.spec = {"type": "non_empty"}
+
+
+# ------------------------------------------------------- validators as data
+# The named validators carry a spec so a policy can be written in JSON, read
+# into Python, and written back out without losing anything.
+
+_SPEC_BUILDERS = {
+    "one_of": lambda spec: one_of(spec["values"]),
+    "between": lambda spec: between(spec["low"], spec["high"]),
+    "matches": lambda spec: matches(spec["pattern"]),
+    "max_len": lambda spec: max_len(spec["limit"]),
+    "path_under": lambda spec: path_under(spec["prefix"]),
+    "non_empty": lambda spec: non_empty,
+}
+
+
+def _spec_of(validator: Validator) -> dict:
+    spec = getattr(validator, "spec", None)
+    if isinstance(spec, dict):
+        return dict(spec)
+    return {"type": "custom", "name": getattr(validator, "__name__", "anonymous")}
+
+
+def _validator_from_spec(spec: Any, where: str) -> Validator:
+    if not isinstance(spec, dict):
+        raise ValueError(f"{where}: a validator must be an object with a type")
+    kind = spec.get("type")
+    if not isinstance(kind, str):
+        raise ValueError(f"{where}: missing validator type")
+    if kind == "custom":
+        raise ValueError(
+            f"{where}: custom validators cannot be loaded from data; define that tool in Python"
+        )
+    builder = _SPEC_BUILDERS.get(kind)
+    if builder is None:
+        known = ", ".join(sorted(_SPEC_BUILDERS))
+        raise ValueError(f"{where}: unknown validator type {kind!r}; known: {known}")
+    try:
+        return builder(spec)
+    except KeyError as exc:
+        raise ValueError(f"{where}: {kind} needs {exc.args[0]!r}") from None
+    except (TypeError, ValueError, re.error) as exc:
+        raise ValueError(f"{where}: {kind}: {exc}") from None
+
+
+def _validators_from_specs(specs: Any, where: str) -> Dict[str, Validator]:
+    if not isinstance(specs, dict):
+        raise ValueError(f"{where}: must be an object of argument names to validators")
+    return {name: _validator_from_spec(spec, f"{where}.{name}") for name, spec in specs.items()}
 
 
 # ------------------------------------------------------------------- policy
@@ -193,11 +252,60 @@ class Policy:
         policy.validate(dict(args))
 
     def to_dict(self) -> dict:
+        """Serialise to the same shape from_dict() reads."""
         return {
-            name: {
-                "required": sorted(policy.arguments),
-                "optional": sorted(policy.optional),
-                "allow_extra_arguments": policy.allow_extra_arguments,
-            }
-            for name, policy in sorted(self._tools.items())
+            "version": 1,
+            "tools": {
+                name: {
+                    "required": {
+                        arg: _spec_of(validator)
+                        for arg, validator in sorted(policy.arguments.items())
+                    },
+                    "optional": {
+                        arg: _spec_of(validator)
+                        for arg, validator in sorted(policy.optional.items())
+                    },
+                    "allow_extra_arguments": policy.allow_extra_arguments,
+                }
+                for name, policy in sorted(self._tools.items())
+            },
         }
+
+    @classmethod
+    def from_dict(cls, data: Any) -> "Policy":
+        """Build a policy from the JSON shape to_dict() produces."""
+        if not isinstance(data, dict):
+            raise ValueError("a policy must be a JSON object")
+        unknown_top = sorted(set(data) - {"version", "tools", "rate_limit"})
+        if unknown_top:
+            raise ValueError(f"unknown top-level key(s): {', '.join(unknown_top)}")
+        tools = data.get("tools")
+        if not isinstance(tools, dict):
+            raise ValueError("a policy needs a 'tools' object")
+
+        policy = cls()
+        for name, spec in tools.items():
+            where = f"tools.{name}"
+            if not isinstance(spec, dict):
+                raise ValueError(f"{where}: must be an object")
+            unknown = sorted(set(spec) - {"required", "optional", "allow_extra_arguments"})
+            if unknown:
+                raise ValueError(f"{where}: unknown key(s): {', '.join(unknown)}")
+            policy.allow(
+                name,
+                arguments=_validators_from_specs(spec.get("required", {}), f"{where}.required"),
+                optional=_validators_from_specs(spec.get("optional", {}), f"{where}.optional"),
+                allow_extra_arguments=bool(spec.get("allow_extra_arguments", False)),
+            )
+        return policy
+
+    @classmethod
+    def load(cls, path: str | Path) -> "Policy":
+        """Read a policy JSON file."""
+        try:
+            data = json.loads(Path(path).read_text(encoding="utf-8"))
+        except OSError as exc:
+            raise ValueError(f"could not read {path}: {exc}") from None
+        except json.JSONDecodeError as exc:
+            raise ValueError(f"{path} is not valid JSON: {exc}") from None
+        return cls.from_dict(data)
