@@ -8,6 +8,8 @@ import sys
 from typing import List, Optional
 
 from .demo import run_demo
+from .policy import PolicyDenied
+from .policyfile import load_guard
 
 
 def build_parser() -> argparse.ArgumentParser:
@@ -25,11 +27,21 @@ def build_parser() -> argparse.ArgumentParser:
     )
     demo.add_argument("--window-s", type=float, default=60.0)
     demo.add_argument("--json", action="store_true")
+
+    check = sub.add_parser("check", help="check one tool call against a policy file")
+    check.add_argument("--policy", default="policy.example.json", help="path to a policy JSON file")
+    check.add_argument("--tool", required=True, help="tool name the agent asked to call")
+    check.add_argument("--args", default="{}", help="JSON object of the arguments")
+    check.add_argument("--session", default="cli", help="session id the rate limit is keyed on")
+    check.add_argument("--json", action="store_true")
     return parser
 
 
 def main(argv: Optional[List[str]] = None) -> int:
     args = build_parser().parse_args(argv)
+
+    if args.command == "check":
+        return _check(args)
 
     if args.command != "demo":
         print(f"unknown command: {args.command}", file=sys.stderr)
@@ -61,6 +73,43 @@ def main(argv: Optional[List[str]] = None) -> int:
         f"denied: {summary['denied']}"
     )
     print(f"audit records: {len(report['audit'])} (in memory, bounded by audit_limit)")
+    return 0
+
+
+def _check(args) -> int:
+    try:
+        guard = load_guard(args.policy)
+    except ValueError as exc:
+        print(str(exc), file=sys.stderr)
+        return 2
+
+    try:
+        call_args = json.loads(args.args)
+    except json.JSONDecodeError as exc:
+        print(f"--args is not valid JSON: {exc}", file=sys.stderr)
+        return 2
+    if not isinstance(call_args, dict):
+        print("--args must be a JSON object of argument names to values", file=sys.stderr)
+        return 2
+
+    try:
+        guard.check(args.tool, call_args, session=args.session)
+    except PolicyDenied as exc:
+        record = guard.audit()[-1].to_dict()
+        if args.json:
+            print(json.dumps({"verdict": "deny", "reason": exc.reason, "audit": record}, indent=2))
+        else:
+            print(f"DENY  {args.tool}")
+            print(f"reason: {exc.reason}")
+            print(f"audit: {json.dumps(record)}")
+        return 1
+
+    record = guard.audit()[-1].to_dict()
+    if args.json:
+        print(json.dumps({"verdict": "allow", "audit": record}, indent=2))
+    else:
+        print(f"ALLOW {args.tool}")
+        print(f"audit: {json.dumps(record)}")
     return 0
 
 
