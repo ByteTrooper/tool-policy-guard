@@ -1,11 +1,28 @@
 name: ci
-on: [push, pull_request]
+on:
+  push:
+    paths-ignore:
+      - "**.md"
+      - "LICENSE"
+      - ".gitignore"
+  pull_request:
+
+permissions:
+  contents: read
+
+# A burst of pushes used to start one run each, and every red one emailed.
+# Keep only the newest run per branch: the latest commit still gets a full
+# verdict and still emails if it is red, but the six in between go quiet.
+concurrency:
+  group: ci-${{ github.ref }}
+  cancel-in-progress: true
+
 jobs:
   test:
     runs-on: ubuntu-latest
     steps:
-      - uses: actions/checkout@v4
-      - uses: actions/setup-python@v5
+      - uses: actions/checkout@v7
+      - uses: actions/setup-python@v7
         with:
           python-version: "3.11"
       - run: pip install pytest
