@@ -188,3 +188,26 @@ class ValidatorFailureTests(unittest.TestCase):
         with self.assertRaises(PolicyDenied) as ctx:
             self.make_policy().validate("t", {"n": 987654321})
         self.assertNotIn("987654321", ctx.exception.reason)
+
+
+
+class DefinitionTimeTests(unittest.TestCase):
+    def test_argument_declared_required_and_optional_is_rejected(self):
+        with self.assertRaises(ValueError) as ctx:
+            Policy().allow("t", arguments={"a": non_empty}, optional={"a": non_empty})
+        self.assertIn("both required and optional", str(ctx.exception))
+
+    def test_non_callable_validator_is_rejected(self):
+        with self.assertRaises(TypeError) as ctx:
+            Policy().allow("t", arguments={"a": "not-a-function"})
+        self.assertIn("not callable", str(ctx.exception))
+
+    def test_non_callable_optional_validator_is_rejected(self):
+        with self.assertRaises(TypeError):
+            Policy().allow("t", optional={"b": 5})
+
+    def test_valid_policy_still_builds(self):
+        policy = Policy()
+        policy.allow("t", arguments={"a": non_empty}, optional={"b": max_len(3)})
+        self.assertEqual(policy.tools(), ["t"])
+        policy.validate("t", {"a": "x", "b": "ok"})
