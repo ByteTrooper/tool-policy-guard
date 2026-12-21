@@ -155,10 +155,23 @@ class Policy:
     ) -> ToolPolicy:
         if not name:
             raise ValueError("tool name must not be empty")
+        arguments = dict(arguments or {})
+        optional = dict(optional or {})
+        both = sorted(set(arguments) & set(optional))
+        if both:
+            raise ValueError(
+                f"tool {name!r}: argument(s) {', '.join(both)} declared both required and optional"
+            )
+        for label, validators in (("required", arguments), ("optional", optional)):
+            for arg_name, validator in validators.items():
+                if not callable(validator):
+                    raise TypeError(
+                        f"tool {name!r}: the {label} validator for {arg_name!r} is not callable"
+                    )
         tool = ToolPolicy(
             name=name,
-            arguments=dict(arguments or {}),
-            optional=dict(optional or {}),
+            arguments=arguments,
+            optional=optional,
             allow_extra_arguments=allow_extra_arguments,
         )
         self._tools[name] = tool
