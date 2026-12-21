@@ -1,6 +1,7 @@
 """Declarative allow/deny policy for agent tool calls."""
 
 from .guard import AuditRecord, Guard, RateLimit
+from .policyfile import guard_from_dict, load_guard, rate_limit_from
 from .policy import (
     Policy,
     PolicyDenied,
@@ -23,10 +24,13 @@ __all__ = [
     "RateLimit",
     "ToolPolicy",
     "between",
+    "guard_from_dict",
+    "load_guard",
     "matches",
     "max_len",
     "non_empty",
     "one_of",
     "path_under",
+    "rate_limit_from",
     "__version__",
 ]
