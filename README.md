@@ -92,7 +92,9 @@ the denial is audited, rather than crashing the caller and skipping the log.
 `one_of([...])`, `between(low, high)`, `matches(regex)` (full match),
 `max_len(n)`, `path_under(prefix)` (relative, no `..`, must stay under the
 prefix), `non_empty`. Any callable that raises `ValueError` works as a
-validator, so custom rules are one function.
+validator, so custom rules are one function. A validator that is not callable,
+or an argument declared both required and optional, is rejected when the policy
+is written rather than on the first call that reaches it.
 
 ## API
 
