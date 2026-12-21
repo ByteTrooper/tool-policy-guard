@@ -1,0 +1,34 @@
+{
+  "version": 1,
+  "rate_limit": {"max_calls": 20, "window_s": 60},
+  "tools": {
+    "send_email": {
+      "required": {
+        "to": {"type": "matches", "pattern": "[^@\\s]+@[^@\\s]+\\.[^@\\s]+"},
+        "subject": {"type": "max_len", "limit": 120}
+      },
+      "optional": {
+        "body": {"type": "max_len", "limit": 2000}
+      }
+    },
+    "read_file": {
+      "required": {
+        "path": {"type": "path_under", "prefix": "notes"}
+      }
+    },
+    "issue_refund": {
+      "required": {
+        "amount": {"type": "between", "low": 0, "high": 5000},
+        "currency": {"type": "one_of", "values": ["INR", "USD"]}
+      }
+    },
+    "lookup_order": {
+      "required": {
+        "order_id": {"type": "matches", "pattern": "ord_[0-9]{6}"}
+      },
+      "optional": {
+        "note": {"type": "non_empty"}
+      }
+    }
+  }
+}
