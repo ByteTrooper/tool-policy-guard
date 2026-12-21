@@ -138,9 +138,9 @@ class PolicyTests(unittest.TestCase):
         policy.allow("a", optional={"y": non_empty})
         self.assertEqual(policy.tools(), ["a", "b"])
         data = policy.to_dict()
-        self.assertEqual(data["b"]["required"], ["x"])
-        self.assertEqual(data["a"]["optional"], ["y"])
-        self.assertFalse(data["a"]["allow_extra_arguments"])
+        self.assertEqual(data["tools"]["b"]["required"], {"x": {"type": "non_empty"}})
+        self.assertEqual(data["tools"]["a"]["optional"], {"y": {"type": "non_empty"}})
+        self.assertFalse(data["tools"]["a"]["allow_extra_arguments"])
 
 
 if __name__ == "__main__":
