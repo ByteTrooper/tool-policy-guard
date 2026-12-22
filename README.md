@@ -67,6 +67,59 @@ the same data: `Policy.to_dict()` and `Policy.from_dict()` round-trip. A custom
 Python validator serialises as `{"type": "custom"}` and refuses to load back,
 because a function cannot come from a file; that tool has to stay in code.
 
+## Reviewing a policy change
+
+A policy file is data, so editing it is the dangerous change in the repo: one
+line can hand a tool an argument it never had, or widen a rule until it stops
+meaning anything. `diff_policies` reads two documents and says what changed in
+plain terms, so a pull request can carry the meaning of the diff and not only
+the JSON.
+
+```python
+from tool_policy_guard import diff_policies
+
+before = {
+    "version": 1,
+    "tools": {
+        "issue_refund": {
+            "required": {
+                "amount": {"type": "between", "low": 0, "high": 5000},
+                "currency": {"type": "one_of", "values": ["INR", "USD"]},
+            }
+        }
+    },
+}
+after = {
+    "version": 1,
+    "rate_limit": {"max_calls": 20, "window_s": 60},
+    "tools": {
+        "issue_refund": {
+            "required": {"amount": {"type": "between", "low": 0, "high": 1000}}
+        },
+        "delete_record": {"required": {"id": {"type": "non_empty"}}},
+    },
+}
+
+for line in diff_policies(before, after):
+    print(line)
+```
+
+```
+added tool 'delete_record': required: id (non-empty text)
+tool 'issue_refund': required argument 'currency' removed
+tool 'issue_refund': required argument 'amount' changed from between 0 and 5000 to between 0 and 1000
+rate limit added: 20 calls per 60s
+```
+
+It compares tools added and removed, arguments added, removed or moved between
+required and optional, the rule for each argument, whether extra arguments are
+allowed, and the rate limit. Both sides can be a JSON document or a built
+`Policy`, and an empty list means the two allow exactly the same calls.
+
+The rate limit is compared only when both sides are documents, because a
+`Policy` object does not carry one. A custom Python validator appears as its
+function name, so a change inside the function body is invisible here.
+
 ## See the whole guard at once
 
 ```sh
@@ -158,6 +211,8 @@ it.
 - `Guard(policy, rate_limit=None, clock=time.monotonic, audit_limit=1000)`:
   `check(tool, args, session)`, `audit(session=None)`, `denials()`,
   `reset_session(session)`, `summary()`
+- `diff_policies(old, new)`: one plain line per change between two policies,
+  each a document or a `Policy`
 - `load_guard(path)`, `guard_from_dict(data)`, `rate_limit_from(data)`
 - `RateLimit(max_calls, window_s)`, `AuditRecord`
 - `PolicyDenied`: `.tool`, `.reason`
