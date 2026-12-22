@@ -127,3 +127,29 @@ class RateLimitTests(unittest.TestCase):
 
 if __name__ == "__main__":
     unittest.main()
+
+
+
+class AuditTimestampTests(unittest.TestCase):
+    def test_audit_record_uses_wall_clock(self):
+        policy = Policy()
+        policy.allow("t")
+        guard = Guard(policy, clock=FakeClock(), wall_clock=lambda: 1_700_000_000.0)
+        record = guard.check("t", {})
+        self.assertEqual(record.at, 1_700_000_000.0)
+
+    def test_rate_limit_still_uses_the_monotonic_clock(self):
+        policy = Policy()
+        policy.allow("t")
+        clock = FakeClock()
+        guard = Guard(
+            policy,
+            rate_limit=RateLimit(max_calls=1, window_s=10),
+            clock=clock,
+            wall_clock=lambda: 5.0,
+        )
+        guard.check("t", {}, session="s")
+        with self.assertRaises(PolicyDenied):
+            guard.check("t", {}, session="s")
+        clock.advance(11)
+        guard.check("t", {}, session="s")
