@@ -32,7 +32,7 @@ class AuditRecord:
     tool: str
     allowed: bool
     reason: str
-    at: float
+    at: float  # wall-clock seconds, so the record reads like a log line
 
     def to_dict(self) -> dict:
         return {
@@ -58,6 +58,7 @@ class Guard:
         policy: Policy,
         rate_limit: Optional[RateLimit] = None,
         clock=time.monotonic,
+        wall_clock=time.time,
         audit_limit: int = 1000,
     ) -> None:
         if audit_limit < 1:
@@ -65,6 +66,7 @@ class Guard:
         self.policy = policy
         self.rate_limit = rate_limit
         self._clock = clock
+        self._wall_clock = wall_clock
         self._audit_limit = audit_limit
         self._hits: Dict[str, Deque[float]] = {}
         self._audit: List[AuditRecord] = []
@@ -82,9 +84,9 @@ class Guard:
             self.policy.validate(tool, args)
             self._check_rate(session, now)
         except PolicyDenied as exc:
-            self._record(session, tool, False, exc.reason, now)
+            self._record(session, tool, False, exc.reason)
             raise
-        return self._record(session, tool, True, "allowed", now)
+        return self._record(session, tool, True, "allowed")
 
     def _check_rate(self, session: str, now: float) -> None:
         if self.rate_limit is None:
@@ -102,10 +104,14 @@ class Guard:
         hits.append(now)
 
     def _record(
-        self, session: str, tool: str, allowed: bool, reason: str, now: float
+        self, session: str, tool: str, allowed: bool, reason: str
     ) -> AuditRecord:
         record = AuditRecord(
-            session=session, tool=tool, allowed=allowed, reason=reason, at=now
+            session=session,
+            tool=tool,
+            allowed=allowed,
+            reason=reason,
+            at=self._wall_clock(),
         )
         self._audit.append(record)
         if len(self._audit) > self._audit_limit:
