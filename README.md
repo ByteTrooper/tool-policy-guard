@@ -172,7 +172,9 @@ it.
   choose its own session id, it can choose a fresh one; bind the session to the
   real conversation on your side.
 - Denial reasons name the rule and the argument, never the offending value, so
-  they are safe to log or show a model.
+  they are safe to log or show a model. `AuditRecord.at` is wall-clock seconds,
+  while the rate-limit window runs on a monotonic clock internally, so a system
+  clock change cannot widen a window.
 - A policy file is data, so it can be edited by anyone who can write to the repo.
   Review it like any other permission change; nothing here signs it.
 - The demo is a fixed list of calls against a fixed policy, not a live agent.
