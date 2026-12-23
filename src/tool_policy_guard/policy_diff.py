@@ -101,6 +101,25 @@ def _describe_tool(tool: ToolPolicy) -> str:
     return "; ".join(parts) if parts else "no arguments"
 
 
+def _describe_move(
+    name: str, arg: str, was: str, now: str, old_rule: str, new_rule: str
+) -> str:
+    """Say that an argument moved between required and optional.
+
+    When the rule moved with it, say both rules: a reviewer reading only the
+    new one would think the old limit was already the new one.
+    """
+    if old_rule == new_rule:
+        return (
+            f"tool {name!r}: argument {arg!r} is now {now} "
+            f"(was {was}; rule unchanged, {new_rule})"
+        )
+    return (
+        f"tool {name!r}: argument {arg!r} is now {now} "
+        f"(was {was}; rule changed from {old_rule} to {new_rule})"
+    )
+
+
 def _tool_changes(name: str, old: ToolPolicy, new: ToolPolicy) -> List[str]:
     changes: List[str] = []
     old_required, new_required = set(old.arguments), set(new.arguments)
@@ -110,16 +129,29 @@ def _tool_changes(name: str, old: ToolPolicy, new: ToolPolicy) -> List[str]:
         rule = _describe_validator(new.arguments[arg])
         if arg in old_optional:
             changes.append(
-                f"tool {name!r}: argument {arg!r} is now required (was optional, {rule})"
+                _describe_move(
+                    name,
+                    arg,
+                    "optional",
+                    "required",
+                    _describe_validator(old.optional[arg]),
+                    rule,
+                )
             )
         else:
             changes.append(f"tool {name!r}: new required argument {arg!r} ({rule})")
 
     for arg in sorted(old_required - new_required):
         if arg in new_optional:
-            rule = _describe_validator(new.optional[arg])
             changes.append(
-                f"tool {name!r}: argument {arg!r} is now optional (was required, {rule})"
+                _describe_move(
+                    name,
+                    arg,
+                    "required",
+                    "optional",
+                    _describe_validator(old.arguments[arg]),
+                    _describe_validator(new.optional[arg]),
+                )
             )
         else:
             changes.append(f"tool {name!r}: required argument {arg!r} removed")
