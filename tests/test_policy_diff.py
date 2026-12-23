@@ -112,7 +112,7 @@ class ArgumentTests(unittest.TestCase):
             diff_policies(doc(REFUND), after),
             [
                 "tool 'issue_refund': argument 'currency' is now optional "
-                "(was required, one of INR, USD)"
+                "(was required; rule unchanged, one of INR, USD)"
             ],
         )
 
@@ -129,7 +129,33 @@ class ArgumentTests(unittest.TestCase):
             diff_policies(before, doc(REFUND)),
             [
                 "tool 'issue_refund': argument 'currency' is now required "
-                "(was optional, one of INR, USD)"
+                "(was optional; rule unchanged, one of INR, USD)"
+            ],
+        )
+
+
+    def test_moved_argument_that_also_changed_rule_reports_both_rules(self):
+        # A reviewer who saw only the new rule would think the old limit was
+        # already the new one, and miss that the bound tightened 50x.
+        before = doc(
+            {
+                "issue_refund": {
+                    "required": {"amount": {"type": "between", "low": 0, "high": 5000}}
+                }
+            }
+        )
+        after = doc(
+            {
+                "issue_refund": {
+                    "optional": {"amount": {"type": "between", "low": 0, "high": 100}}
+                }
+            }
+        )
+        self.assertEqual(
+            diff_policies(before, after),
+            [
+                "tool 'issue_refund': argument 'amount' is now optional "
+                "(was required; rule changed from between 0 and 5000 to between 0 and 100)"
             ],
         )
 
